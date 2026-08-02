@@ -17,6 +17,7 @@ all() ->
     [counters,
      counters_with_persistent_term_field_spec,
      fold,
+     fold_skips_histograms,
      fold_mixed_fields_specs,
      format_group,
      format_with_many_labels,
@@ -120,6 +121,27 @@ fold(_Config) ->
                                 end, 0, Group, [holes_dug_total])),
 
     seshat:delete(Group, "hare"),
+    ?assertEqual(3, seshat:fold(fun (_Id, #{carrots_eaten_total := N}, Acc) ->
+                                        Acc + N
+                                end, 0, Group, [carrots_eaten_total])),
+    ok.
+
+%% Histograms live in the same table as metric sets, so a fold over the
+%% group meets both kinds of record.
+fold_skips_histograms(_Config) ->
+    Group = ?FUNCTION_NAME,
+    Counters = [
+                {carrots_eaten_total, 1, counter, "Total number of carrots eaten on a meal"}
+               ],
+    seshat:new(Group, "rabbit", Counters),
+    set_value(Group, "rabbit", carrots_eaten_total, 3),
+    Ref = seshat_histogram:new(Group, hist, carrot_size_bytes, [100]),
+    ok = seshat_histogram:observe(Ref, 50),
+
+    ?assertEqual(#{"rabbit" => #{carrots_eaten_total => 3}},
+                 seshat:fold(fun (Id, Values, Acc) ->
+                                     Acc#{Id => Values}
+                             end, #{}, Group)),
     ?assertEqual(3, seshat:fold(fun (_Id, #{carrots_eaten_total := N}, Acc) ->
                                         Acc + N
                                 end, 0, Group, [carrots_eaten_total])),
